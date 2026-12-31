@@ -196,6 +196,8 @@ HANGOVER_NOTE = [800]  # filled from args so the report can mention it
 
 
 class Corrector:
+    reply_lang = ""      # language name; empty = leave it to the model
+
     def __init__(self, repo: str, max_tokens: int, temp: float,
                  use_cache: bool = True, mode: str = "correct",
                  history_turns: int = 6) -> None:
@@ -271,7 +273,10 @@ class Corrector:
     # trade for long conversations, not a correctness issue.
 
     def _assist_messages(self, text: str) -> list[dict]:
-        return ([{"role": "system", "content": ASSISTANT_PROMPT}]
+        prompt = ASSISTANT_PROMPT
+        if self.reply_lang:
+            prompt += f" Always reply in {self.reply_lang}."
+        return ([{"role": "system", "content": prompt}]
                 + self._history
                 + [{"role": "user", "content": text}])
 

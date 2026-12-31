@@ -1,0 +1,9 @@
+# For scripts/voice_commands.py only. Kept out of requirements.txt because Qwen3.5
+# needs mlx-vlm, which needs newer mlx/mlx-audio than voice_live.py is pinned to.
+numpy==2.5.2
+mlx==0.33.0
+mlx-vlm==0.8.6
+mlx-audio==0.6.13
+sounddevice==0.5.6
+ten_vad==1.0.6.8
+pypdf==7.4.2

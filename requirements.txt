@@ -5,6 +5,7 @@ mlx-audio==0.5.0
 sounddevice==0.5.6
 ten_vad==1.0.6.8
 nemotron-asr-mlx==0.2.0
+tinyasr-kit==0.1.0
 sherpa-onnx==1.13.6
 onnxruntime==1.29.0
 requests==2.34.2

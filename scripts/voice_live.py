@@ -52,6 +52,11 @@ from mic_vad_asr import (  # noqa: E402
 from tts_engines import KNOWN, StreamingPlayer, open_engine  # noqa: E402
 from voice_correct import Corrector  # noqa: E402  (carries SYSTEM_PROMPT)
 
+# Without this Qwen answers Spanish speech in English. English needs no nudge.
+REPLY_LANGS = {"es": "Spanish", "fr": "French", "de": "German", "it": "Italian",
+               "pt": "Portuguese", "zh": "Chinese", "ja": "Japanese",
+               "ko": "Korean"}
+
 
 @dataclass
 class Turn:
@@ -255,8 +260,6 @@ def main(args: argparse.Namespace) -> int:
     import sounddevice as sd
     from ten_vad import TenVad
 
-    from nemotron_asr_mlx import from_pretrained
-
     timers = Timers(args.asr_chunk_ms)
     gate = CaptureGate(enabled=not args.no_mic_gate)
     timers.gate = gate
@@ -326,22 +329,31 @@ def main(args: argparse.Namespace) -> int:
 
     print("loading (ASR + LLM + TTS, all MLX, one process) ...", flush=True)
     t0 = time.perf_counter()
-    asr = from_pretrained(args.model)
-    print(f"  ASR load:     {time.perf_counter() - t0:6.2f} s")
+    if args.asr == "tinyasr":
+        from asr_engines import TinyASR
+
+        asr = TinyASR(args.lang)
+        session, to_asr = asr.create_stream(), np.asarray
+    else:
+        from nemotron_asr_mlx import from_pretrained
+
+        asr = from_pretrained(args.model)
+        session, to_asr = asr.create_stream(chunk_ms=args.asr_chunk_ms), mx.array
+    print(f"  ASR load:     {time.perf_counter() - t0:6.2f} s  ({args.asr})")
 
     t0 = time.perf_counter()
     chunk_samples = int(SAMPLE_RATE * args.asr_chunk_ms / 1000)
-    warm = asr.create_stream(chunk_ms=args.asr_chunk_ms)
-    warm.push(mx.zeros(chunk_samples))
+    session.push(to_asr(np.zeros(chunk_samples, dtype=np.float32)))
     mx.eval()
-    print(f"  ASR warm-up:  {time.perf_counter() - t0:6.2f} s  (Metal compile)")
-    del warm
+    session.reset()
+    print(f"  ASR warm-up:  {time.perf_counter() - t0:6.2f} s")
 
     max_tokens = args.max_tokens if args.max_tokens else (
         256 if args.mode == "assist" else 96)
     corrector = Corrector(args.llm, max_tokens, args.temp,
                           use_cache=not args.no_prompt_cache,
                           mode=args.mode, history_turns=args.history_turns)
+    corrector.reply_lang = REPLY_LANGS.get(args.lang[:2], "")
     print(f"  LLM load:     {corrector.load_s:6.2f} s  ({args.llm}) "
           f"mode={args.mode}, max_tokens={max_tokens}"
           + (f", history {args.history_turns} turns" if args.mode == "assist"
@@ -366,7 +378,6 @@ def main(args: argparse.Namespace) -> int:
     seg = Segmenter(vad, timers, hangover_ms=args.hangover_ms,
                     min_utterance_ms=args.min_utterance_ms,
                     preroll_ms=args.preroll_ms, asr_chunk_ms=args.asr_chunk_ms)
-    session = asr.create_stream(chunk_ms=args.asr_chunk_ms)
 
     stream = None
     mic_q: queue.Queue[np.ndarray] | None = None
@@ -431,7 +442,7 @@ def main(args: argparse.Namespace) -> int:
                     if vprint is not None:
                         utt_parts.append(payload)
                     t = time.perf_counter()
-                    ev = session.push(mx.array(payload))
+                    ev = session.push(to_asr(payload))
                     mx.eval()
                     dt = time.perf_counter() - t
                     timers.asr_push.add(dt)
@@ -544,7 +555,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--wav", default=None,
                    help="replay a 16 kHz mono PCM16 WAV instead of the mic")
 
-    p.add_argument("--model", default="dboris/nemotron-asr-mlx")
+    p.add_argument("--asr", default="tinyasr", choices=("tinyasr", "nemotron"),
+                   help="speech recogniser: 'tinyasr' (CPU, follows --lang) or "
+                        "'nemotron' (GPU, English only)")
+    p.add_argument("--model", default="dboris/nemotron-asr-mlx",
+                   help="Nemotron weights (used only with --asr nemotron)")
     p.add_argument("--llm", default="mlx-community/Qwen2.5-1.5B-Instruct-4bit")
     p.add_argument("--mode", default="assist", choices=("assist", "correct"),
                    help="'assist' answers what you say; 'correct' only fixes "
@@ -605,8 +620,11 @@ def parse_args() -> argparse.Namespace:
                         "opening phrase. 600 ms was best on both test clips")
     p.add_argument("--min-utterance-ms", type=int, default=300)
     p.add_argument("--preroll-ms", type=int, default=128)
-    p.add_argument("--asr-chunk-ms", type=int, default=560)
+    p.add_argument("--asr-chunk-ms", type=int, default=0,
+                   help="0 = per-engine default (nemotron 560, tinyasr 80)")
     a = p.parse_args()
+    if not a.asr_chunk_ms:
+        a.asr_chunk_ms = 80 if a.asr == "tinyasr" else 560
     if a.asr_chunk_ms % 80:
         p.error("--asr-chunk-ms must be a multiple of 80")
     if a.device is not None and str(a.device).isdigit():

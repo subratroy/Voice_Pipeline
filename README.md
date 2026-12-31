@@ -63,7 +63,7 @@ The first run downloads about **3.3 GB** from Hugging Face and caches it in
 
 | Model | Purpose | Size |
 |---|---|---|
-| `dboris/nemotron-asr-mlx` | streaming speech-to-text | 2.3 GB |
+| `dboris/nemotron-asr-mlx` | streaming speech-to-text, only with `--asr nemotron` | 2.3 GB |
 | `mlx-community/Qwen2.5-1.5B-Instruct-4bit` | the reply/correction LLM | 839 MB |
 | `mlx-community/pocket-tts-8bit` | text-to-speech (en/es/fr/de/it/pt) | 134 MB |
 
@@ -94,6 +94,7 @@ latency line. Ctrl-C stops it and prints the full latency report.
 | Flag | Default | What it does |
 |---|---|---|
 | `--llm` | `mlx-community/Qwen2.5-1.5B-Instruct-4bit` | any MLX-compatible chat model repo id |
+| `--asr` | `tinyasr` | speech recogniser: `tinyasr` (CPU, ~35 MB download per language group, follows `--lang`) or `nemotron` (GPU, English only) |
 | `--voice` | `alba` | TTS voice: alba, marius, javert, jean, fantine, cosette, eponine, azelma |
 | `--lang` | `en` | also es, fr, de, it, pt; zh/ja/ko lazily load a larger (4.9 GB) TTS engine on first use |
 | `--mode` | `assist` | `assist` answers what you say; `correct` only fixes grammar and never answers |
